@@ -28,15 +28,26 @@ Set up a new Laravel 12 project with Livewire 4 integration. Configure the follo
 
 ### Task 1.2: Multi-Tenant Architecture Setup
 **Prompt:**
-Implement a single-database multi-tenant architecture with the following requirements:
-- Create a `tenants` table with fields: id, name, slug, type (single/enterprise), status, created_at, updated_at
-- Create a `tenant_groups` table for enterprise accounts with multi-branch support
-- Create a `tenant_group_members` pivot table linking tenants to groups
+Implement a single-database multi-tenant architecture supporting both Personal (single branch) and Enterprise (multi-branch) accounts:
+- Architecture Design:
+  - Personal Account: One user owns one tenant (single branch)
+  - Enterprise Account: One user owns a tenant_group containing multiple tenants (branches)
+  - All data is tenant-scoped, never shared between tenants
+  - Enterprise owners can switch between and view all their branches
+- Create core tenant structure:
+  - Tenants table with account_type field (personal/enterprise)
+  - Tenant_groups table for grouping multiple branches under one enterprise
+  - Tenant_group_members pivot table linking branches to enterprise
 - Implement middleware `ResolveTenantFromDomain` that identifies tenant from custom domain
 - Implement middleware `ResolveTenantFromPath` that identifies tenant from URL path (/tenant-slug)
-- Create a TenantContext service that holds current tenant information
-- Add tenant_id to session after resolution
+- Create a TenantContext service that:
+  - Holds current tenant information
+  - Identifies if user is enterprise owner
+  - Provides methods to check tenant access permissions
+  - Stores active branch context for enterprise users
+- Add tenant_id and tenant_group_id (if applicable) to session after resolution
 - Ensure all queries are automatically scoped to current tenant
+- Create helper methods: `isEnterpriseAccount()`, `canAccessBranch($tenant_id)`, `getAccessibleBranches()`
 
 **Deliverables:**
 - Complete multi-tenant infrastructure
@@ -48,12 +59,14 @@ Implement a single-database multi-tenant architecture with the following require
 ### Task 1.3: Database Schema - Core Tables
 **Prompt:**
 Create migrations for the core shared tables used across the entire platform:
-- `users` table: id, name, email, password, type (customer/staff/admin/super_admin), tenant_id, created_at, updated_at
-- `tenants` table: id, name, slug, business_name, business_type, email, phone, address, city, state, country, logo, status (active/blocked/suspended), created_at, updated_at
-- `tenant_groups` table: id, name, owner_user_id, created_at, updated_at
-- `tenant_group_members` table: id, tenant_group_id, tenant_id, created_at
-- Add proper indexes on tenant_id, slug, and foreign keys
+- `users` table: id, name, email, password, type (customer/staff/admin/super_admin/enterprise_owner), tenant_id, created_at, updated_at
+- `tenants` table: id, tenant_group_id (nullable), name, slug, business_name, business_type, account_type (personal/enterprise), email, phone, address, city, state, country, logo, status (active/blocked/suspended), created_at, updated_at
+- `tenant_groups` table: id, name, owner_user_id, total_branches, created_at, updated_at
+- `tenant_group_members` table: id, tenant_group_id, tenant_id, is_primary, created_at
+- Add proper indexes on tenant_id, slug, account_type, tenant_group_id, and foreign keys
 - Implement soft deletes where appropriate
+- Note: account_type 'personal' = single branch, 'enterprise' = multi-branch business
+- Tenants with account_type='enterprise' must have a tenant_group_id
 
 **Deliverables:**
 - All core migrations created
@@ -66,14 +79,20 @@ Create migrations for the core shared tables used across the entire platform:
 **Prompt:**
 Implement a multi-role authentication system with the following:
 - Use Laravel Breeze or Jetstream as base with Livewire
-- Customize authentication to support multiple user types (customer, staff, tenant_admin, super_admin)
+- Customize authentication to support multiple user types (customer, staff, tenant_admin, enterprise_owner, super_admin)
 - Create separate login flows for:
   - Super Admin (saas admin panel)
-  - Tenant Admin/Staff (tenant dashboard)
+  - Enterprise Owner (enterprise dashboard with multi-branch overview)
+  - Tenant Admin/Staff (single tenant dashboard)
   - Customers (marketplace + tenant sites)
 - Implement middleware to protect routes based on user type
 - Add tenant context to authenticated sessions
-- Create dashboard redirect logic based on user type
+- Create dashboard redirect logic based on user type and account type:
+  - Personal account owners → Single tenant dashboard
+  - Enterprise account owners → Enterprise multi-branch dashboard
+  - Staff → Their assigned tenant dashboard
+  - Customers → Customer account or marketplace
+- Store accessible branches in session for enterprise users
 
 **Deliverables:**
 - Multi-role authentication system
@@ -97,6 +116,43 @@ Create a modular architecture system where features can be enabled/disabled per 
 - Complete module system
 - Module enable/disable functionality
 - Module checking middleware
+
+---
+
+### Task 1.6: Tenant Registration Flow (Personal vs Business)
+**Prompt:**
+Create a comprehensive tenant registration system that supports both Personal (single branch) and Business (multi-branch/enterprise) account types:
+- Create registration flow with account type selection:
+  - Personal Account: Single branch salon/business
+  - Business Account: Multi-branch enterprise with centralized management
+- Design registration form with steps:
+  - Step 1: Account Type Selection (Personal or Business)
+  - Step 2: Business Information (name, business type, contact info)
+  - Step 3: Location/Branch Details
+  - Step 4: Owner Information (name, email, password)
+  - Step 5: Package Selection (optional, default to Free tier)
+  - Step 6: Confirmation
+- For Personal accounts:
+  - Create single tenant record
+  - Set type as 'single'
+  - Direct login to tenant dashboard after registration
+- For Business accounts:
+  - Create tenant_group record with owner_user_id
+  - Create first branch/tenant and link to tenant_group
+  - Set type as 'enterprise'
+  - Redirect to enterprise dashboard after registration
+- Implement email verification
+- Create welcome email with getting started guide
+- Add option to add more branches during registration (for Business accounts)
+- Generate unique tenant slugs automatically from business name
+- Validate slug uniqueness across platform
+
+**Deliverables:**
+- Complete registration flow with account type selection
+- Separate flows for Personal and Business accounts
+- Tenant and tenant_group creation logic
+- Email verification system
+- Welcome emails
 
 ---
 
@@ -1626,6 +1682,75 @@ Create super admin configuration panel:
 - Platform configuration panel
 - Feature flags system
 - Integration settings
+
+---
+
+### Task 15.5: Enterprise Multi-Branch Management System
+**Prompt:**
+Create comprehensive multi-branch management system for Business/Enterprise accounts:
+- Create enterprise dashboard accessible only to tenant_group owners showing:
+  - Overview of all branches with key metrics
+  - Real-time monitoring across all branches:
+    - Today's total bookings across all branches
+    - Today's total revenue across all branches
+    - Total expenses across all branches
+    - Active staff count across all branches
+    - Total customers across all branches
+  - Branch comparison table with columns:
+    - Branch name and location
+    - Today's revenue
+    - Monthly revenue
+    - Total bookings
+    - Staff count
+    - Customer count
+    - Status (active/inactive)
+  - Consolidated revenue chart (all branches combined)
+  - Branch-wise revenue comparison chart
+  - Top performing branches leaderboard
+  - Low performing branches alerts
+- Implement branch switching functionality:
+  - Branch selector dropdown in header
+  - Switch context to view any branch's dashboard
+  - Access all features of selected branch
+  - Breadcrumb showing current branch
+  - Quick switch between branches
+- Create branch management interface:
+  - Add new branch (creates new tenant linked to group)
+  - Edit branch details
+  - Activate/deactivate branch
+  - Delete branch (with confirmation and data handling)
+  - Assign branch manager
+  - Set branch-specific permissions
+- Implement consolidated reporting:
+  - Combined financial reports across all branches
+  - Branch-wise breakdown reports
+  - Inter-branch comparison reports
+  - Consolidated P&L statement
+  - Export consolidated reports
+- Add enterprise-specific features:
+  - Centralized staff management (view all staff across branches)
+  - Option to transfer staff between branches
+  - Centralized customer database (customers can book at any branch)
+  - Centralized product inventory (optional inter-branch transfers)
+  - Group-wide promotions and offers
+  - Bulk actions across branches
+- Create access control:
+  - Enterprise owner has full access to all branches
+  - Branch managers only access their assigned branch
+  - Option to grant specific users multi-branch access
+- Implement branch performance alerts:
+  - Revenue drop alerts
+  - Unusual expense alerts
+  - Low booking alerts
+  - Staff shortage alerts
+
+**Deliverables:**
+- Enterprise dashboard with multi-branch overview
+- Branch switching functionality
+- Branch management interface
+- Consolidated reporting system
+- Inter-branch staff and customer management
+- Performance monitoring and alerts
 
 ---
 
