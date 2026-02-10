@@ -376,19 +376,36 @@ Create payment monitoring and reporting:
 ### Task 5.1: Theme Database & Structure
 **Prompt:**
 Create theme marketplace infrastructure:
-- Create `themes` table: id, name, slug, description, preview_image, demo_url, price, is_active, is_free, version, author, features_json, created_at, updated_at
+- Create `themes` table: id, name, slug, description, preview_image, demo_url, price, theme_type (personal/business), is_active, is_free, version, author, features_json, created_at, updated_at
+  - **theme_type field:**
+    - `personal`: Themes for single-branch salons (can be used by Personal accounts OR individual branches in Business accounts)
+    - `business`: Themes for multi-branch businesses (Enterprise accounts only) with branch selection functionality
 - Create `theme_purchases` table: id, tenant_id, theme_id, purchase_type (one_time/subscription), amount_paid, purchased_at, created_at
-- Create `tenant_theme_settings` table: id, tenant_id, theme_id, is_active, settings_json, created_at, updated_at
+- Create `tenant_theme_settings` table: id, tenant_id, tenant_group_id (nullable), theme_id, is_active, theme_level (business/branch), settings_json, created_at, updated_at
+  - **theme_level field:**
+    - `business`: Theme applied at business/enterprise level (tenant_group_id populated, used for main domain)
+    - `branch`: Theme applied at individual branch level (tenant_id populated, used for branch-specific domains)
 - Create folder structure: `resources/themes/{theme-slug}/`
 - Each theme folder should contain:
   - views/ (blade templates)
-  - config.json (theme metadata)
+  - config.json (theme metadata including theme_type)
   - assets/ (theme-specific CSS/JS)
+- Theme availability and usage rules:
+  - **Personal account holders:**
+    - Can select and use themes with theme_type='personal'
+    - One theme for their single tenant/branch
+  - **Enterprise/Business account holders:**
+    - Can select ONE theme with theme_type='business' for their main company domain (e.g., mainbusiness.com)
+    - Can ALSO select individual themes with theme_type='personal' for EACH branch
+    - Each branch can have its own domain/subdomain (e.g., branch1.com, branch2.com) with its own theme
+    - Each branch's theme works independently like a personal salon theme
+    - Business theme purchases are shared across the tenant_group (all branches can use purchased themes)
 
 **Deliverables:**
-- Theme database schema
+- Theme database schema with theme_type and theme_level support
 - Theme folder structure
 - Theme registration system
+- Multi-level theme support (business + branch level)
 
 ---
 
@@ -396,22 +413,46 @@ Create theme marketplace infrastructure:
 **Prompt:**
 Implement dynamic theme rendering system:
 - Create ThemeEngine service with methods:
-  - `getActiveTheme($tenant)`
+  - `getActiveTheme($tenant, $level = 'branch')` - gets theme for tenant at specified level
+  - `getBusinessTheme($tenant_group_id)` - gets business-level theme for enterprise
+  - `getBranchTheme($tenant_id)` - gets branch-level theme
   - `renderThemePage($theme, $page, $data)`
   - `getThemeConfig($theme)`
-  - `switchTheme($tenant, $theme)`
-- Create middleware `ResolveTheme` that:
+  - `switchTheme($tenant, $theme, $level)` - level can be 'business' or 'branch'
+  - `validateThemeCompatibility($tenant, $theme, $level)` - ensures theme_type matches level
+  - `getAvailableThemes($tenant, $level)` - returns themes compatible with account type and level
+- Create middleware `ResolveTheme` that intelligently routes to the correct theme:
   - Checks if request is for tenant site (custom domain or /tenant-slug)
-  - Loads tenant's active theme
-  - Sets theme view path
-- Implement theme asset compilation in Vite
-- Create theme preview functionality
-- Handle fallback to default theme if none selected
+  - **Domain-based theme resolution logic:**
+    - If domain belongs to a tenant with account_type='enterprise':
+      - Check if domain is the MAIN business domain → Load business-level theme (theme_type='business')
+      - Check if domain belongs to a specific branch → Load that branch's theme (theme_type='personal')
+    - If domain belongs to a tenant with account_type='personal':
+      - Load the tenant's personal theme
+  - Sets appropriate theme view path
+  - **For business-level themes (main domain):**
+    - Check for branch selection in session/URL parameter
+    - Load branch context for filtering services/products/staff
+    - Pass all branches data to theme views
+    - Enable branch selection functionality
+  - **For branch-level themes (branch domains):**
+    - Load single branch/tenant data directly
+    - Render as standalone salon (just like personal account)
+    - No branch selection needed
+- Implement theme asset compilation in Vite for both theme types
+- Create theme preview functionality for both levels
+- Handle fallback to default theme based on context:
+  - Personal accounts → default personal theme
+  - Business accounts (main domain) → default business theme
+  - Business accounts (branch domain) → default personal theme for that branch
+- Add theme compatibility validation on theme activation
 
 **Deliverables:**
-- Working theme engine
-- Dynamic theme rendering
-- Theme switching functionality
+- Working theme engine with multi-level theme support
+- Domain-based theme resolution
+- Dynamic theme rendering for business-level and branch-level themes
+- Theme switching functionality with level validation
+- Branch context handling for business themes
 
 ---
 
@@ -419,25 +460,52 @@ Implement dynamic theme rendering system:
 **Prompt:**
 Create theme marketplace for tenants:
 - Create Livewire component showing all available themes
+- **Filter and display themes based on account type:**
+  - **Personal accounts:**
+    - See only themes where theme_type='personal'
+    - Simple theme selection interface
+  - **Enterprise/Business accounts:**
+    - See BOTH theme_type='business' AND theme_type='personal'
+    - Separate tabs/sections:
+      - "Business Theme" section - for main company domain
+      - "Branch Themes" section - for individual branches
+    - Show current business theme (for main domain)
+    - Show list of branches with their current themes
+    - Allow selecting theme for each branch independently
 - Display theme preview images, features, pricing
+- Show clear badges indicating theme type (Personal Theme / Business Theme)
 - Implement theme preview mode (iframe or modal)
-- Add purchase/activate flow
+- Add purchase/activate flow with level specification:
+  - For business accounts, specify if activating for business level or specific branch
+  - Branch selector dropdown when activating personal themes
 - Show "Purchased" badge on owned themes
-- Allow theme switching from purchased themes
-- Create theme customization panel (colors, logo, etc.)
+- Allow theme switching from purchased themes:
+  - Business accounts can switch business theme (affects main domain)
+  - Business accounts can switch each branch's theme independently
+  - Personal accounts can switch their single theme
+- Create theme customization panel (colors, logo, etc.):
+  - Business-level customization (for main domain)
+  - Branch-level customization (for each branch)
 - Ensure lifetime theme ownership persists across package downgrades
+- Validate theme compatibility on activation:
+  - Prevent activating business theme on personal account
+  - Prevent activating business theme at branch level
+  - Allow personal themes on both personal accounts and business branches
 
 **Deliverables:**
-- Theme marketplace UI
-- Theme purchase flow
-- Theme customization interface
+- Theme marketplace UI with multi-level theme support
+- Business and branch theme management interface
+- Theme purchase flow with level selection
+- Theme customization interface for both levels
+- Theme type and level validation on activation
 
 ---
 
-### Task 5.4: Default Theme Development
+### Task 5.4: Default Personal Theme Development
 **Prompt:**
-Develop the first default theme with all required pages:
+Develop the first default theme for Personal accounts (single branch):
 - Create "Modern" theme in `resources/themes/modern/`
+- Set theme_type='personal' in config.json
 - Design and implement the following pages using Tailwind CSS:
   - Home page (hero, services preview, about)
   - Services page (grid/list with filters)
@@ -455,27 +523,145 @@ Develop the first default theme with all required pages:
 - Ensure SEO optimization (meta tags, structured data)
 
 **Deliverables:**
-- Complete default theme
+- Complete default personal theme
 - All pages responsive and functional
 - Theme customization working
 
 ---
 
-### Task 5.5: Custom Domain Integration
+### Task 5.5: Business Multi-Branch Theme Development
+**Prompt:**
+Develop business themes for Enterprise/Business accounts with multi-branch functionality:
+- Create "Business Pro" theme in `resources/themes/business-pro/`
+- Set theme_type='business' in config.json
+- **Implement multi-branch functionality:**
+  - Branch selection component:
+    - Location/Branch selector on homepage (dropdown or map view)
+    - Show all branches under the tenant_group
+    - Display branch details (name, address, phone, hours)
+  - Branch-specific pages:
+    - When customer selects a branch, context switches to that branch
+    - Services page shows only services available at selected branch
+    - Products page shows products available at selected branch
+    - Booking page books for selected branch only
+    - Staff list shows staff working at selected branch
+  - Branch comparison view:
+    - Allow customers to compare services across branches
+    - Show branch locations on map
+  - Persistent branch selection (store in session/cookie)
+  - Branch switching without losing shopping cart
+- Design and implement pages:
+  - Landing page with branch selector
+  - Services page (branch-specific)
+  - Products page (branch-specific)
+  - Booking page (branch-specific with branch selector)
+  - About page (company overview + all branches)
+  - Contact page (all branch locations + contact forms)
+  - Gallery page (can show all branches or branch-specific)
+- Include all features from personal theme plus multi-branch capabilities
+- Make all pages responsive (mobile, tablet, desktop)
+- Include theme settings for:
+  - Primary/secondary colors
+  - Company logo
+  - Branch-specific customization options
+  - Social media links
+  - Business hours per branch
+- Ensure SEO optimization with branch-specific meta tags
+
+**Deliverables:**
+- Complete business theme with multi-branch support
+- Branch selection and switching functionality
+- Branch-specific content filtering
+- All pages responsive and functional
+- Theme customization working
+
+---
+
+### Task 5.6: Custom Domain Integration
 **Prompt:**
 Implement custom domain support for tenant themes:
-- Create `tenant_domains` table: id, tenant_id, domain, is_verified, verification_token, created_at, updated_at
-- Create Livewire component for tenant to add custom domain
+- Create `tenant_domains` table: id, tenant_id, tenant_group_id (nullable), domain, domain_type (business/branch), is_primary, is_verified, verification_token, created_at, updated_at
+  - **domain_type field:**
+    - `business`: Main company domain for enterprise (e.g., mainbusiness.com) - uses business-level theme
+    - `branch`: Branch-specific domain (e.g., branch1.com, subbusiness.com) - uses branch-level theme
+- Create Livewire component for tenant to add custom domain with domain type selection
+- **For Personal accounts:**
+  - Can add one domain (domain_type automatically set to 'branch')
+  - Domain uses their personal theme
+- **For Business/Enterprise accounts:**
+  - Can add ONE business-level domain (domain_type='business') for main company site
+  - Can add multiple branch-level domains (domain_type='branch'), one per branch
+  - Branch selector when adding branch domain
+  - Each branch domain uses that branch's individual theme
 - Implement domain verification process (DNS TXT record)
-- Update `ResolveTenantFromDomain` middleware to check tenant_domains table
+- Update `ResolveTenantFromDomain` middleware to:
+  - Check tenant_domains table
+  - Identify if domain is business-level or branch-level
+  - Resolve to appropriate theme (business theme vs branch theme)
 - Create SSL certificate generation integration (Let's Encrypt)
-- Add domain management UI (add, verify, remove)
+- Add domain management UI (add, verify, remove):
+  - For business accounts, show:
+    - Business domain section
+    - Branch domains section (grouped by branch)
+  - Clear indication of which theme will be used for each domain
 - Create documentation for domain DNS configuration
 
 **Deliverables:**
-- Custom domain functionality
+- Custom domain functionality with business/branch support
+- Multi-domain support for business accounts
 - Domain verification system
 - SSL support
+- Domain-to-theme resolution
+
+---
+
+### Task 5.7: Branch Theme Management for Business Accounts
+**Prompt:**
+Create comprehensive branch theme management interface for business/enterprise accounts:
+- Create "Theme Management" dashboard section for business accounts with two main areas:
+  - **Business Theme Panel:**
+    - Select and customize theme for main business domain
+    - Preview business theme with all branches
+    - Business theme settings (company logo, colors, etc.)
+  - **Branch Themes Panel:**
+    - List all branches with their current themes
+    - "Set Theme" button for each branch
+    - Branch theme preview
+    - Branch-specific customization
+- Implement branch theme selector:
+  - Shows all purchased personal themes
+  - Apply theme to specific branch
+  - Each branch can have different theme
+  - Preview before applying
+- Create branch theme customization interface:
+  - Each branch can customize their theme independently:
+    - Branch-specific logo
+    - Branch-specific colors
+    - Branch-specific content (banner images, text)
+    - Branch-specific contact info
+  - Customizations are stored separately per branch
+- Add bulk actions for branch themes:
+  - "Apply same theme to all branches"
+  - "Copy customizations from one branch to others"
+  - "Reset branch theme to default"
+- Create theme preview for both levels:
+  - Preview business theme (shows branch selector)
+  - Preview individual branch theme (shows as standalone salon)
+- Show active domains for each theme level:
+  - Business theme → business domain (e.g., mainbusiness.com)
+  - Each branch theme → branch domain (e.g., branch1.com)
+- Implement theme activation workflow:
+  - Validate theme compatibility
+  - Confirm domain mapping
+  - Preview before going live
+  - One-click activation
+
+**Deliverables:**
+- Branch theme management dashboard
+- Branch-specific theme selection interface
+- Branch-level theme customization
+- Bulk theme management actions
+- Multi-level theme preview system
 
 ---
 
@@ -765,22 +951,36 @@ Implement attendance tracking system:
 ### Task 8.4: Salary & Commission Management
 **Prompt:**
 Create salary and commission tracking:
-- Create `salary_configs` table: id, staff_id, base_salary, salary_type (monthly/daily/hourly), effective_from, effective_until, created_at, updated_at
+- Create `salary_configs` table: id, staff_id, tenant_id, base_salary, salary_type (monthly/daily/hourly), effective_from, effective_until, created_at, updated_at
 - Create `commissions` table: id, staff_id, invoice_id, service_id, commission_type (percentage/fixed), commission_rate, commission_amount, paid_status, created_at, updated_at
-- Create `salary_payments` table: id, staff_id, period_month, base_salary, total_commission, bonuses, deductions, net_salary, payment_date, status, created_at, updated_at
-- Create salary configuration interface
+- Create `salary_payments` table: id, staff_id, tenant_id, period_month, base_salary, total_commission, bonuses, deductions, net_salary, payment_date, status, created_at, updated_at
+- Create salary configuration interface with account-type specific behavior:
+  - **For Personal Accounts (single branch):**
+    - Salon owner can set salaries for their own employees
+    - Direct access to salary configuration for all staff
+    - Simple salary management interface
+  - **For Business/Enterprise Accounts (multi-branch):**
+    - Salon owner/Admin can set salaries for employees across all branches
+    - Branch-wise salary configuration
+    - View and manage salaries for each branch separately
+    - Ability to set different salary structures per branch
+    - Centralized salary overview across all branches
+    - Option to copy salary structure from one branch to another
 - Implement automatic commission calculation on service completion
 - Create salary processing workflow:
   - Generate monthly salary slips
   - Include commissions earned
   - Apply deductions
   - Mark as paid
+  - For enterprise accounts, process salaries branch-wise or consolidated
 - Add salary payment history
+- Add salary comparison across branches (enterprise accounts only)
 
 **Deliverables:**
-- Salary management system
+- Salary management system for both personal and enterprise accounts
 - Commission tracking
 - Salary slip generation
+- Branch-wise salary management for enterprise accounts
 
 ---
 
@@ -1103,28 +1303,44 @@ Implement real-time availability calculation engine:
 ### Task 11.3: Online Booking Interface (Marketplace & Theme Sites)
 **Prompt:**
 Create customer-facing booking interface:
-- Design multi-step booking wizard:
-  - Step 1: Service selection (with category filter)
-  - Step 2: Date selection (calendar view)
-  - Step 3: Time slot selection (show available slots)
-  - Step 4: Staff selection (optional, if enabled)
-  - Step 5: Customer details (name, phone, email)
-  - Step 6: Confirmation and payment
-- Implement real-time availability checking
+- Design multi-step booking wizard with account-type specific flow:
+  - **For Business/Enterprise accounts (using business themes):**
+    - Step 0: Branch selection (show all branches with locations, allow customer to select preferred branch)
+    - Step 1: Service selection (filtered by selected branch with category filter)
+    - Step 2: Date selection (calendar view)
+    - Step 3: Time slot selection (show available slots for selected branch)
+    - Step 4: Staff selection (show staff at selected branch, optional if enabled)
+    - Step 5: Customer details (name, phone, email)
+    - Step 6: Confirmation and payment
+  - **For Personal accounts (using personal themes):**
+    - Step 1: Service selection (with category filter)
+    - Step 2: Date selection (calendar view)
+    - Step 3: Time slot selection (show available slots)
+    - Step 4: Staff selection (optional, if enabled)
+    - Step 5: Customer details (name, phone, email)
+    - Step 6: Confirmation and payment
+- For business themes:
+  - Display branch selector prominently
+  - Allow changing branch during booking process
+  - Show branch address and contact info
+  - Persist selected branch in session
+- Implement real-time availability checking (branch-specific for business accounts)
 - Show service details, duration, and price
 - Add special requests/notes field
 - Implement deposit payment (if required)
-- Send booking confirmation email and SMS
+- Send booking confirmation email and SMS (include branch details for business accounts)
 - Add booking to customer account
 - Create booking confirmation page with:
-  - Booking details
+  - Booking details (including branch location for business accounts)
   - Add to calendar link
   - Cancellation policy
+  - Branch contact info (for business accounts)
 
 **Deliverables:**
-- Complete online booking flow
+- Complete online booking flow for both personal and business themes
+- Branch selection for business accounts
 - Real-time availability display
-- Booking confirmations
+- Booking confirmations with branch context
 
 ---
 
@@ -1709,11 +1925,30 @@ Create comprehensive multi-branch management system for Business/Enterprise acco
   - Top performing branches leaderboard
   - Low performing branches alerts
 - Implement branch switching functionality:
-  - Branch selector dropdown in header
-  - Switch context to view any branch's dashboard
+  - Branch selector dropdown in dashboard header
+  - Switch context to view any branch's full dashboard
+  - When branch is selected, dashboard shows complete snapshot of that branch:
+    - Branch-specific sales data (daily, weekly, monthly)
+    - Branch-specific profit and loss metrics
+    - Branch-specific expenses and revenue
+    - Branch-specific customer count and bookings
+    - Branch-specific staff performance
+    - All other branch-level KPIs and analytics
   - Access all features of selected branch
   - Breadcrumb showing current branch
   - Quick switch between branches
+- Add branch comparison and analytics:
+  - Side-by-side branch comparison tool
+  - Compare multiple branches across key metrics:
+    - Revenue comparison
+    - Profit comparison
+    - Sales performance comparison
+    - Customer acquisition comparison
+    - Staff productivity comparison
+  - Visual charts showing which branch generates more profits
+  - Ranking system to identify top and bottom performing branches
+  - Trend analysis to track branch performance over time
+  - Export comparison reports
 - Create branch management interface:
   - Add new branch (creates new tenant linked to group)
   - Edit branch details
@@ -1734,6 +1969,11 @@ Create comprehensive multi-branch management system for Business/Enterprise acco
   - Centralized product inventory (optional inter-branch transfers)
   - Group-wide promotions and offers
   - Bulk actions across branches
+  - Theme management overview:
+    - Show active business theme for main domain
+    - Show theme for each branch
+    - Quick links to theme customization
+    - Visual preview of all active themes
 - Create access control:
   - Enterprise owner has full access to all branches
   - Branch managers only access their assigned branch
